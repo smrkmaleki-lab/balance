@@ -21,6 +21,16 @@ public class SheetsSyncTest {
         assertEquals(row.getString("id"),SheetsSync.row(new Transaction("Bank",date,-123450,"a"),date,key).getString("id"));
         assertNotEquals(row.getString("id"),SheetsSync.row(new Transaction("Bank",date,-123450,"b"),date,key).getString("id"));
     }
+    @Test public void testPayloadIsZeroAndUnique() throws Exception {
+        Calendar c=Calendar.getInstance(TimeZone.getTimeZone("Asia/Tehran"));
+        c.clear(); c.set(2026,Calendar.MARCH,21,12,0);
+        JSONObject row=SheetsSync.testRow(c.getTimeInMillis());
+        assertEquals(1,row.getInt("day"));
+        assertEquals("فروردین",row.getString("month"));
+        assertEquals(0,row.getInt("amount"));
+        assertEquals(43,row.getString("id").length());
+        assertNotEquals(row.getString("id"),SheetsSync.testRow(c.getTimeInMillis()).getString("id"));
+    }
     @Test public void onlyGoogleEndpointAccepted() {
         assertTrue(SheetsSync.validEndpoint("https://script.google.com/macros/s/abc_123/exec"));
         assertFalse(SheetsSync.validEndpoint("https://script.google.com.evil.example/macros/s/abc/exec"));

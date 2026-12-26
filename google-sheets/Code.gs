@@ -13,10 +13,10 @@ function equal_(a,b) {
   let d=0; for(let i=0;i<a.length;i++) d |= a.charCodeAt(i)^b.charCodeAt(i);
   return d===0;
 }
-function valid_(r) {
+function valid_(r, test) {
   return r && typeof r.id === "string" && /^[A-Za-z0-9_-]{43}$/.test(r.id) &&
     Number.isInteger(r.day) && r.day>=1 && r.day<=31 && MONTHS.includes(r.month) &&
-    typeof r.amount==="number" && Number.isFinite(r.amount) && r.amount>0 &&
+    typeof r.amount==="number" && Number.isFinite(r.amount) && (test ? r.amount===0 : r.amount>0) &&
     r.amount<=Number.MAX_SAFE_INTEGER;
 }
 function doPost(e) {
@@ -28,8 +28,10 @@ function doPost(e) {
     if(!token || token.length<32 || !id || !e || !e.postData || e.postData.contents.length>65536)
       return reply_({ok:false});
     const body=JSON.parse(e.postData.contents);
+    const test=body.mode==="test";
     if(!equal_(body.token,token) || !Array.isArray(body.rows) ||
-       body.rows.length>50 || !body.rows.every(valid_)) return reply_({ok:false});
+       (body.mode!==undefined && !test) || (test && body.rows.length!==1) ||
+       body.rows.length>50 || !body.rows.every(r=>valid_(r,test))) return reply_({ok:false});
     lock=LockService.getScriptLock();
     if(!lock.tryLock(25000)) return reply_({ok:false});
     const sheet=SpreadsheetApp.openById(id).getSheetByName(TAB);
@@ -66,6 +68,10 @@ function doPost(e) {
         rows:rows.map(r=>({values:[{userEnteredValue:{numberValue:r.day}},
            {userEnteredValue:{stringValue:r.month}},{userEnteredValue:{numberValue:r.amount},note:PREFIX+r.id}]})),
         fields:"userEnteredValue,note"}});
+      // Test row alone gets a fixed description; regular withdrawals never write D-F.
+      if(test) requests.push({updateCells:{start:{sheetId:sheet.getSheetId(),rowIndex:last,columnIndex:5},
+        rows:[{values:[{userEnteredValue:{stringValue:"این مقدار برای تست اتصال Balance Sheets است"}}]}],
+        fields:"userEnteredValue"}});
       Sheets.Spreadsheets.batchUpdate({requests},id);
     }
     return reply_({ok:true,ids:body.rows.map(r=>r.id)});

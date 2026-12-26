@@ -9,4 +9,10 @@
 <string name="sheets_disable">غیرفعال</string>
 <string name="sheets_save">ذخیره و همگام‌سازی</string>
 <string name="sheets_invalid">آدرس و کلید خصوصی را بررسی کنید.</string>
+<string name="sheets_test_connection">تست اتصال</string>
+<string name="sheets_test_transaction">ایجاد تراکنش تستی (۰ تومان)</string>
+<string name="sheets_testing">در حال آزمایش…</string>
+<string name="sheets_test_failed">تست ناموفق بود. اینترنت، آدرس، توکن یا نسخه اسکریپت را بررسی کنید. تأیید موفقیت دریافت نشد.</string>
+<string name="sheets_connected">اتصال موفق بود. هیچ سطری ایجاد نشد.</string>
+<string name="sheets_test_written">تراکنش تستی ۰ تومانی در شیت تأیید شد.</string>
 </resources>

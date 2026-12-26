@@ -9,4 +9,10 @@
 <string name="sheets_disable">Disable</string>
 <string name="sheets_save">Save and sync</string>
 <string name="sheets_invalid">Check the deployment URL and private token.</string>
+<string name="sheets_test_connection">Test Connection</string>
+<string name="sheets_test_transaction">Create Test Transaction (0 Toman)</string>
+<string name="sheets_testing">Testing…</string>
+<string name="sheets_test_failed">Test failed. Check internet, URL, token or server version. No successful confirmation was received.</string>
+<string name="sheets_connected">Connection successful. No rows were created.</string>
+<string name="sheets_test_written">Test transaction confirmed in Sheets (0 Toman).</string>
 </resources>

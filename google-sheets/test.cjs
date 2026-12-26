@@ -3,12 +3,35 @@ const assert=require("assert");
 const vm=require("vm");
 let table=[["تاریخ","ماه","مقدار","دسته بندی","زیر دسته بندی","توضیحات"],[1,"دی",100,"manual","", "note"]], notes=["",""], writes=0, locked=false;
 const sheet={getSheetId:()=>2,getLastRow:()=>table.length,getMaxRows:()=>1000,getRange:(r,c,n,m)=>({getValues:()=>table.slice(r-1,r-1+n).map(x=>Array.from({length:m},(_,i)=>x[c-1+i]??"")),getNotes:()=>notes.slice(r-1,r-1+n).map(x=>[x]),getFormulas:()=>Array.from({length:n},()=>Array(m).fill(""))})};
-const ctx={ContentService:{MimeType:{JSON:"json"},createTextOutput:x=>({setMimeType(){return JSON.parse(x)}})},PropertiesService:{getScriptProperties:()=>({getProperty:k=>k==="SYNC_TOKEN"?"a".repeat(64):"test"})},LockService:{getScriptLock:()=>({tryLock:()=>{locked=true;return true},hasLock:()=>locked,releaseLock:()=>{locked=false}})},SpreadsheetApp:{openById:()=>({getSheetByName:n=>n==="جزئیات هزینه ها"?sheet:null})},Sheets:{Spreadsheets:{batchUpdate:(data)=>{writes++;let u=data.requests.at(-1).updateCells;assert.equal(u.start.rowIndex,table.length);for(let r of u.rows){table.push(r.values.map(v=>v.userEnteredValue.numberValue??v.userEnteredValue.stringValue));notes.push(r.values[2].note)}}}}};
+const ctx={ContentService:{MimeType:{JSON:"json"},createTextOutput:x=>({setMimeType(){return JSON.parse(x)}})},PropertiesService:{getScriptProperties:()=>({getProperty:k=>k==="SYNC_TOKEN"?"a".repeat(64):"test"})},LockService:{getScriptLock:()=>({tryLock:()=>{locked=true;return true},hasLock:()=>locked,releaseLock:()=>{locked=false}})},SpreadsheetApp:{openById:()=>({getSheetByName:n=>n==="جزئیات هزینه ها"?sheet:null})},Sheets:{Spreadsheets:{batchUpdate:(data)=>{writes++;for(let q of data.requests) {let u=q.updateCells;if(!u) continue;for(let i=0;i<u.rows.length;i++){let index=u.start.rowIndex+i;if(!table[index]){table[index]=[];notes[index]="";}for(let j=0;j<u.rows[i].values.length;j++){let v=u.rows[i].values[j];table[index][u.start.columnIndex+j]=v.userEnteredValue.numberValue??v.userEnteredValue.stringValue;if(v.note)notes[index]=v.note;}}}}}}};
 vm.createContext(ctx);
 vm.runInContext(require("fs").readFileSync(require("path").join(__dirname,"Code.gs"),"utf8"),ctx);
-const request=(rows,token="a".repeat(64))=>ctx.doPost({postData:{contents:JSON.stringify({rows,token})}});
+const request=(rows,token="a".repeat(64),mode)=>ctx.doPost({postData:{contents:JSON.stringify({rows,token,mode})}});
 let row={id:"A".repeat(43),day:5,month:"دی",amount:123.4};
 assert.equal(request([row],"wrong").ok,false);
 assert.equal(request([{...row,amount:-1}]).ok,false);
 assert.equal(request([row]).ok,true);assert.equal(table.length,3);assert.equal(table[1][3],"manual");assert.equal(table[2][2],123.4);assert.equal(request([row]).ok,true);assert.equal(table.length,3);assert.equal(writes,1);
 console.log("PASS: auth, validation, append, manual preservation, retry idempotency");
+
+assert.equal(request([]).ok,true);assert.equal(table.length,3);assert.equal(writes,1);
+let zero={...row,id:"B".repeat(43),amount:0};
+assert.equal(request([zero]).ok,false);
+assert.equal(request([row],"a".repeat(64),"test").ok,false);
+assert.equal(request([zero],"wrong","test").ok,false);
+assert.equal(request([zero],"a".repeat(64),"test").ok,true);
+assert.equal(table.length,4);assert.equal(table[3][2],0);assert.equal(table[3][5],"این مقدار برای تست اتصال Balance Sheets است");
+assert.equal(request([zero],"a".repeat(64),"test").ok,true);assert.equal(table.length,4);assert.equal(writes,2);
+console.log("PASS: empty connection test, 0 Toman test row with description, auth and retry idempotency");
+
+const backlog=Array.from({length:1250},(_,i)=>({...row,id:require("crypto").createHash("sha256").update("offline-"+i).digest("base64url"),amount:i+1}));
+const before=table.length;
+for(let i=0;i<backlog.length;i+=50){
+  const batch=backlog.slice(i,i+50);
+  assert.equal(request(batch).ok,true);
+  // Simulate response lost after commit and repeat every batch.
+  assert.equal(request(batch).ok,true);
+}
+assert.equal(table.length,before+1250);
+assert.equal(new Set(notes.slice(before)).size,1250);
+assert.equal(request(backlog.slice(0,51)).ok,false);
+console.log("PASS: 1,250 offline withdrawals, 25 batches, replay of each batch without duplicates");

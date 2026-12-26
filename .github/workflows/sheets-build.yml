@@ -20,10 +20,40 @@ jobs:
           packages: 'platform-tools'
       - run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
       - uses: gradle/actions/setup-gradle@v4
-      - run: bash ./gradlew assembleDebug
-      - run: |
-          cp app/build/outputs/apk/debug/app-debug.apk Balance-Sheets.apk
+      - run: node google-sheets/test.cjs
+      - run: bash ./gradlew assembleDebug assembleDebugAndroidTest
+      - name: Sign with permanent fork key
+        env:
+          SIGNING_BUNDLE: ${{ secrets.BALANCE_SIGNING_BUNDLE }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$SIGNING_BUNDLE"
+          ks="$(mktemp)"
+          trap 'rm -f "$ks"' EXIT
+          export KS_PASSWORD="$(printf '%s\n' "$SIGNING_BUNDLE" | sed -n '1p')"
+          echo "::add-mask::$KS_PASSWORD"
+          printf '%s\n' "$SIGNING_BUNDLE" | sed -n '2p' | base64 -d > "$ks"
+          unset SIGNING_BUNDLE
+          signer="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          "$signer" sign --ks "$ks" --ks-type PKCS12 --ks-key-alias balance-sheets --ks-pass env:KS_PASSWORD --key-pass env:KS_PASSWORD --out Balance-Sheets.apk app/build/outputs/apk/debug/app-debug.apk
+          unset KS_PASSWORD
+          cert="$("$signer" verify --print-certs Balance-Sheets.apk | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
+          test "$cert" = "9c4502120865640da3232a2248107fb309bb275dc17b023f8ef0e9d5ab4c7677"
+          echo "Verified permanent signing certificate: $cert"
           sha256sum Balance-Sheets.apk > SHA256SUMS
+      - name: Check first release signing compatibility
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/previous-apk"
+          gh release download sheets-6f57580e6bac --pattern Balance-Sheets.apk --dir "$RUNNER_TEMP/previous-apk"
+          signer="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          old="$("$signer" verify --print-certs "$RUNNER_TEMP/previous-apk/Balance-Sheets.apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
+          new="$("$signer" verify --print-certs Balance-Sheets.apk | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
+          echo "First APK: $old"
+          echo "New APK: $new"
+          if [ "$old" != "$new" ]; then echo "First debug APK requires one-time migration; subsequent official APKs use the permanent key."; fi
       - uses: actions/upload-artifact@v4
         with:
           name: Balance-Sheets
@@ -35,4 +65,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="sheets-${GITHUB_SHA:0:12}"
-          gh release create "$tag" Balance-Sheets.apk SHA256SUMS --target "$GITHUB_SHA" --title "Balance Sheets (debug build)" --notes "Unofficial fork. See google-sheets/README.md for private setup. Debug signing keys may vary between builds."
+          gh release create "$tag" Balance-Sheets.apk SHA256SUMS --target "$GITHUB_SHA" --title "Balance Sheets – permanent signing" --notes "Connection test, explicit 0 Toman test row, offline backlog sync. First debug APK requires one-time reinstall due to signing key change; subsequent official updates retain data. See google-sheets/README.md."
