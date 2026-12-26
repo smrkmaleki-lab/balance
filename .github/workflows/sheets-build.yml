@@ -55,7 +55,7 @@ jobs:
           line=Path(os.environ["RUNNER_TEMP"],"apk-badging.txt").read_text().splitlines()[0]
           m=re.search(r"name='([^']+)' versionCode='(\d+)' versionName='([^']+)'",line)
           assert m and m[1]=="com.ashkanrafiee.balance.sheets"
-          data={"packageName":m[1],"versionCode":int(m[2]),"versionName":m[3],"sha256":hashlib.sha256(Path("Balance-Sheets.apk").read_bytes()).hexdigest(),"certificateSha256":"9c4502120865640da3232a2248107fb309bb275dc17b023f8ef0e9d5ab4c7677"}
+          data={"packageName":m[1],"versionCode":int(m[2]),"versionName":m[3],"sha256":hashlib.sha256(Path("Balance-Sheets.apk").read_bytes()).hexdigest(),"certificateSha256":"9c4502120865640da3232a2248107fb309bb275dc17b023f8ef0e9d5ab4c7677","tag":"sheets-"+os.environ["GITHUB_SHA"][:12]}
           Path("update.json").write_text(json.dumps(data)+"\n")
           PY
       - name: Check first release signing compatibility
@@ -82,4 +82,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="sheets-${GITHUB_SHA:0:12}"
-          gh release create "$tag" Balance-Sheets.apk SHA256SUMS update.json --target "$GITHUB_SHA" --title "Balance Sheets – permanent signing" --notes "Per-account opt-in sync (off by default), full Jalali date/time, offline sync, tests, and built-in updater. Update in place from permanently signed versions. See google-sheets/README.md."
+          gh release create "$tag" Balance-Sheets.apk SHA256SUMS update.json --target "$GITHUB_SHA" --title "Balance Sheets – permanent signing" --notes "Improved updater: direct release download, GitHub repository fallback and specific diagnostics. Per-account opt-in and offline sync retained. Update in place from permanently signed versions. See google-sheets/README.md."
+      - name: Publish alternate GitHub update channel
+        run: |
+          set -euo pipefail
+          channel="$RUNNER_TEMP/update-channel"
+          if git ls-remote --exit-code origin refs/heads/update-channel >/dev/null; then
+            git fetch origin refs/heads/update-channel:refs/remotes/origin/update-channel
+            git worktree add --detach "$channel" refs/remotes/origin/update-channel
+          else
+            git worktree add --detach "$channel" "$GITHUB_SHA"
+            git -C "$channel" switch --orphan update-channel
+          fi
+          cp Balance-Sheets.apk update.json "$channel/"
+          git -C "$channel" add Balance-Sheets.apk update.json
+          git -C "$channel" -c user.name="Balance Sheets release" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "Update channel: ${GITHUB_SHA:0:12}"
+          git -C "$channel" push origin HEAD:refs/heads/update-channel
+          git worktree remove "$channel"

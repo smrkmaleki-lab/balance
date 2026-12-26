@@ -31,4 +31,6 @@
 <string name="sheets_account_sync_off">Sync disabled for this account.</string>
 <string name="sheets_account_sync_error">Could not save this account’s sync setting.</string>
 <string name="sheets_no_accounts">No accounts selected</string>
+<string name="sheets_update_open_github">Open GitHub releases</string>
+<string name="sheets_update_diagnostic">Update failed. Diagnostic: %1$s. You can retry or open GitHub releases.</string>
 </resources>

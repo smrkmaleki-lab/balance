@@ -43,6 +43,7 @@ public class SheetsSyncTest {
     @Test public void updaterUsesOnlyTrustedHttpsHosts() throws Exception {
         assertTrue(SheetsUpdateActivity.allowed(new java.net.URL("https://github.com/smrkmaleki-lab/balance")));
         assertTrue(SheetsUpdateActivity.allowed(new java.net.URL("https://release-assets.githubusercontent.com/file")));
+        assertTrue(SheetsUpdateActivity.allowed(new java.net.URL("https://raw.githubusercontent.com/file")));
         assertFalse(SheetsUpdateActivity.allowed(new java.net.URL("https://github.com.evil.example/file")));
         assertFalse(SheetsUpdateActivity.allowed(new java.net.URL("http://github.com/file")));
         assertFalse(SheetsUpdateActivity.allowed(new java.net.URL("https://github.com:444/file")));

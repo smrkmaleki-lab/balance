@@ -31,4 +31,6 @@
 <string name="sheets_account_sync_off">همگام‌سازی این حساب غیرفعال شد.</string>
 <string name="sheets_account_sync_error">ذخیره تنظیم همگام‌سازی این حساب ناموفق بود.</string>
 <string name="sheets_no_accounts">هیچ حسابی انتخاب نشده است</string>
+<string name="sheets_update_open_github">باز کردن نسخه‌ها در گیت‌هاب</string>
+<string name="sheets_update_diagnostic">به‌روزرسانی ناموفق بود. کد خطا: %1$s. دوباره تلاش کنید یا نسخه‌ها را در گیت‌هاب باز کنید.</string>
 </resources>
