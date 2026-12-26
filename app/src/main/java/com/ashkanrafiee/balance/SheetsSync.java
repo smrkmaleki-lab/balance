@@ -210,7 +210,7 @@ final class SheetsSync {
         byte[] nonce = new byte[32]; new SecureRandom().nextBytes(nonce);
         String id = Base64.encodeToString(nonce, Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING);
         return new JSONObject().put("id",id).put("day",j.day).put("month",MONTHS[j.month-1])
-            .put("amount",0);
+            .put("amount",0).put("fullDate",SheetsDetails.fullDate(j)).put("time",SheetsDetails.timeAt(date,true));
     }
     static JSONObject row(Transaction t, long installed, byte[] key) throws Exception {
         if (t.date < installed || t.amount >= 0 || t.sig == null || t.sig.isEmpty()) return null;
@@ -218,12 +218,16 @@ final class SheetsSync {
         c.setTimeInMillis(t.date);
         JalaliCalendar j = JalaliCalendar.fromGregorian(c.get(Calendar.YEAR),
             c.get(Calendar.MONTH)+1,c.get(Calendar.DAY_OF_MONTH));
+        String id = transactionId(t,key);
+        return new JSONObject().put("id",id).put("day",j.day).put("month",MONTHS[j.month-1])
+            .put("amount",java.math.BigDecimal.valueOf(t.amount).negate().movePointLeft(1))
+            .put("fullDate",SheetsDetails.fullDate(j));
+    }
+    private static String transactionId(Transaction t,byte[] key) throws Exception {
         Mac mac = Mac.getInstance("HmacSHA256");
         mac.init(new SecretKeySpec(key,"HmacSHA256"));
-        String id = Base64.encodeToString(mac.doFinal(t.sig.getBytes(StandardCharsets.UTF_8)),
+        return Base64.encodeToString(mac.doFinal(t.sig.getBytes(StandardCharsets.UTF_8)),
             Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING);
-        return new JSONObject().put("id",id).put("day",j.day).put("month",MONTHS[j.month-1])
-            .put("amount",java.math.BigDecimal.valueOf(t.amount).negate().movePointLeft(1));
     }
     static synchronized boolean run(Context c) throws Exception {
         if (!enabled(c)) return true;
@@ -242,6 +246,11 @@ final class SheetsSync {
             if (!p.edit().putString("key",BalanceData.encryptStorePayload(Base64.encodeToString(key,Base64.NO_WRAP))).commit())
                 throw new IllegalStateException();
         } else key = Base64.decode(BalanceData.decryptStorePayload(keyValue),Base64.NO_WRAP);
+        java.util.Map<String,SheetsDetails> details;
+        try { details=SheetsDetails.read(c,installed,t->{
+            try{return !p.getBoolean("sent."+transactionId(t,key),false);}
+            catch(Exception e){return false;}
+        }); } catch(Exception e){details=new java.util.HashMap<>();}
         // Page a stable store snapshot; bounded memory and batches, with no total transaction cap.
         // On interruption, revision change or timeout the next job starts at the beginning and skips
         // acknowledged IDs. A missed acknowledgment is replay-safe on the server.
@@ -254,6 +263,10 @@ final class SheetsSync {
                     return false;
                 JSONObject r=row(t,installed,key);
                 if (r==null || p.getBoolean("sent."+r.getString("id"),false)) continue;
+                SheetsDetails d=details.get(BalanceData.noteKey(t));
+                String time=d==null||d.time==null?SheetsDetails.timeAt(t.date,false)+" (زمان ثبت‌شده)":d.time;
+                if(!time.isEmpty())r.put("time",time);
+                if(d!=null&&d.destination!=null)r.put("destination",d.destination);
                 rows.add(r);
                 if (rows.size()==BATCH) {
                     if (!sendBatch(c,p,url,token,rows)) return false;

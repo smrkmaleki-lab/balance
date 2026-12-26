@@ -17,7 +17,8 @@ public class SheetsSyncTest {
         assertEquals(1,row.getInt("day"));
         assertEquals("فروردین",row.getString("month"));
         assertEquals(12345,row.getDouble("amount"),0);
-        assertEquals(4,row.length());
+        assertEquals(5,row.length());
+        assertEquals("1405/01/01",row.getString("fullDate"));
         assertEquals(row.getString("id"),SheetsSync.row(new Transaction("Bank",date,-123450,"a"),date,key).getString("id"));
         assertNotEquals(row.getString("id"),SheetsSync.row(new Transaction("Bank",date,-123450,"b"),date,key).getString("id"));
     }
@@ -29,7 +30,15 @@ public class SheetsSyncTest {
         assertEquals("فروردین",row.getString("month"));
         assertEquals(0,row.getInt("amount"));
         assertEquals(43,row.getString("id").length());
+        assertEquals("1405/01/01",row.getString("fullDate"));
+        assertEquals("12:00:00",row.getString("time"));
         assertNotEquals(row.getString("id"),SheetsSync.testRow(c.getTimeInMillis()).getString("id"));
+    }
+    @Test public void destinationIsExplicitAndMasked() {
+        assertEquals("فروشگاه آزمایشی",SheetsDetails.explicitDestination("برداشت ۱۰۰۰\nنام پذیرنده: فروشگاه آزمایشی"));
+        assertEquals("••••1234",SheetsDetails.explicitDestination("کارت مقصد: 1111222233331234"));
+        assertNull(SheetsDetails.explicitDestination("شماره کارت: 1111222233331234"));
+        assertNull(SheetsDetails.safeDestination("رمز یکبار مصرف 123456"));
     }
     @Test public void onlyGoogleEndpointAccepted() {
         assertTrue(SheetsSync.validEndpoint("https://script.google.com/macros/s/abc_123/exec"));

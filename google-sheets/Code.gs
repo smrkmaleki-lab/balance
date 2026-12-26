@@ -4,6 +4,7 @@ const MONTHS = ["فروردین","اردیبهشت","خرداد","تیر","مر�
 const TAB = "جزئیات هزینه ها";
 const PREFIX = "balance-sync:v1:";
 const HEADERS = ["تاریخ","ماه","مقدار","دسته بندی","زیر دسته بندی","توضیحات"];
+const EXTRA_HEADERS=["تاریخ کامل شمسی","ساعت تراکنش","مقصد تراکنش"];
 
 function reply_(data) {
   return ContentService.createTextOutput(JSON.stringify(data)).setMimeType(ContentService.MimeType.JSON);
@@ -17,7 +18,11 @@ function valid_(r, test) {
   return r && typeof r.id === "string" && /^[A-Za-z0-9_-]{43}$/.test(r.id) &&
     Number.isInteger(r.day) && r.day>=1 && r.day<=31 && MONTHS.includes(r.month) &&
     typeof r.amount==="number" && Number.isFinite(r.amount) && (test ? r.amount===0 : r.amount>0) &&
-    r.amount<=Number.MAX_SAFE_INTEGER;
+    r.amount<=Number.MAX_SAFE_INTEGER &&
+    (r.fullDate===undefined || (typeof r.fullDate==="string" && /^\d{4}\/(0[1-9]|1[0-2])\/(0[1-9]|[12]\d|3[01])$/.test(r.fullDate) &&
+        Number(r.fullDate.slice(5,7))===MONTHS.indexOf(r.month)+1 && Number(r.fullDate.slice(8))===r.day)) &&
+    (r.time===undefined || (typeof r.time==="string" && /^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?(?: \((?:دریافت پیامک|زمان ثبت‌شده)\))?$/.test(r.time))) &&
+    (r.destination===undefined || (!test && typeof r.destination==="string" && r.destination.length>0 && r.destination.length<=120 && !/[\u0000-\u001f\u007f]/.test(r.destination)));
 }
 function doPost(e) {
   let lock;
@@ -37,11 +42,14 @@ function doPost(e) {
     const sheet=SpreadsheetApp.openById(id).getSheetByName(TAB);
     if(!sheet || !sheet.getRange(1,1,1,6).getValues()[0].every((v,i)=>v===HEADERS[i]))
       return reply_({ok:false});
+    const hasExtra=sheet.getMaxColumns()>=9 && sheet.getRange(1,7,1,3).getValues()[0].every((v,i)=>v===EXTRA_HEADERS[i]);
+    if(!hasExtra && body.rows.some(r=>r.fullDate!==undefined || r.time!==undefined || r.destination!==undefined))return reply_({ok:false});
+    const width=hasExtra?9:6;
     // Scan existing content and notes only in the relevant columns, never change existing rows.
     const n=Math.max(sheet.getLastRow(),1);
-    const notes=n>1?sheet.getRange(2,1,n-1,6).getNotes():[];
-    const values=n>1?sheet.getRange(2,1,n-1,6).getValues():[];
-    const formulas=n>1?sheet.getRange(2,1,n-1,6).getFormulas():[];
+    const notes=n>1?sheet.getRange(2,1,n-1,width).getNotes():[];
+    const values=n>1?sheet.getRange(2,1,n-1,width).getValues():[];
+    const formulas=n>1?sheet.getRange(2,1,n-1,width).getFormulas():[];
     const seen=new Set();
     const occupied=new Set();
     for(let i=0;i<values.length;i++) {
@@ -68,7 +76,7 @@ function doPost(e) {
       if(needed>sheet.getMaxRows()) {
         requests.push({appendDimension:{sheetId:sheet.getSheetId(),dimension:"ROWS",length:needed-sheet.getMaxRows()}});
         // Extend just the category validation and formatting from the previous prepared row.
-        requests.push({copyPaste:{source:{sheetId:sheet.getSheetId(),startRowIndex:sheet.getMaxRows()-1,endRowIndex:sheet.getMaxRows(),startColumnIndex:0,endColumnIndex:6},destination:{sheetId:sheet.getSheetId(),startRowIndex:sheet.getMaxRows(),endRowIndex:needed,startColumnIndex:0,endColumnIndex:6},pasteType:"PASTE_FORMAT"}});
+        requests.push({copyPaste:{source:{sheetId:sheet.getSheetId(),startRowIndex:sheet.getMaxRows()-1,endRowIndex:sheet.getMaxRows(),startColumnIndex:0,endColumnIndex:width},destination:{sheetId:sheet.getSheetId(),startRowIndex:sheet.getMaxRows(),endRowIndex:needed,startColumnIndex:0,endColumnIndex:width},pasteType:"PASTE_FORMAT"}});
         requests.push({copyPaste:{source:{sheetId:sheet.getSheetId(),startRowIndex:sheet.getMaxRows()-1,endRowIndex:sheet.getMaxRows(),startColumnIndex:3,endColumnIndex:5},destination:{sheetId:sheet.getSheetId(),startRowIndex:sheet.getMaxRows(),endRowIndex:needed,startColumnIndex:3,endColumnIndex:5},pasteType:"PASTE_DATA_VALIDATION"}});
       }
       // Group contiguous targets. Keep D-F manual except the explicit test description.
@@ -79,6 +87,9 @@ function doPost(e) {
           rows:rows.slice(start,end).map(r=>({values:[{userEnteredValue:{numberValue:r.day}},
             {userEnteredValue:{stringValue:r.month}},{userEnteredValue:{numberValue:r.amount},note:PREFIX+r.id}]})),
           fields:"userEnteredValue,note"}});
+        if(hasExtra) requests.push({updateCells:{start:{sheetId:sheet.getSheetId(),rowIndex:targets[start]-1,columnIndex:6},
+          rows:rows.slice(start,end).map(r=>({values:[r.fullDate,r.time,r.destination].map(v=>v===undefined?{}:{userEnteredValue:{stringValue:v}})})),
+          fields:"userEnteredValue"}});
         start=end;
       }
       if(test) requests.push({updateCells:{start:{sheetId:sheet.getSheetId(),rowIndex:targets[0]-1,columnIndex:5},

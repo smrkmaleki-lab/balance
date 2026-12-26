@@ -1,9 +1,9 @@
 
 const assert=require("assert");
 const vm=require("vm");
-let formulaRows=new Set(); let table=[["تاریخ","ماه","مقدار","دسته بندی","زیر دسته بندی","توضیحات"],[1,"دی",100,"manual","", "note"]], notes=["",""], writes=0, locked=false;
-const sheet={getSheetId:()=>2,getLastRow:()=>table.length,getMaxRows:()=>1000,getRange:(r,c,n,m)=>({getValues:()=>table.slice(r-1,r-1+n).map(x=>Array.from({length:m},(_,i)=>x[c-1+i]??"")),getNotes:()=>Array.from({length:n},(_,i)=>Array.from({length:m},(_,j)=>c+j===3?(notes[r+i-1]??""):"")),getFormulas:()=>Array.from({length:n},(_,i)=>Array.from({length:m},(_,j)=>formulaRows.has(r+i)&&c+j===2?"=IF(FALSE,1,\\\"\\\")":""))})};
-const ctx={ContentService:{MimeType:{JSON:"json"},createTextOutput:x=>({setMimeType(){return JSON.parse(x)}})},PropertiesService:{getScriptProperties:()=>({getProperty:k=>k==="SYNC_TOKEN"?"a".repeat(64):"test"})},LockService:{getScriptLock:()=>({tryLock:()=>{locked=true;return true},hasLock:()=>locked,releaseLock:()=>{locked=false}})},SpreadsheetApp:{openById:()=>({getSheetByName:n=>n==="جزئیات هزینه ها"?sheet:null})},Sheets:{Spreadsheets:{batchUpdate:(data)=>{writes++;for(let q of data.requests) {let u=q.updateCells;if(!u) continue;for(let i=0;i<u.rows.length;i++){let index=u.start.rowIndex+i;if(!table[index]){table[index]=[];notes[index]="";}for(let j=0;j<u.rows[i].values.length;j++){let v=u.rows[i].values[j];table[index][u.start.columnIndex+j]=v.userEnteredValue.numberValue??v.userEnteredValue.stringValue;if(v.note)notes[index]=v.note;}}}}}}};
+let formulaRows=new Set(); let table=[["تاریخ","ماه","مقدار","دسته بندی","زیر دسته بندی","توضیحات","تاریخ کامل شمسی","ساعت تراکنش","مقصد تراکنش"],[1,"دی",100,"manual","", "note"]], notes=["",""], writes=0, locked=false;
+const sheet={getSheetId:()=>2,getLastRow:()=>table.length,getMaxRows:()=>1000,getMaxColumns:()=>25,getRange:(r,c,n,m)=>({getValues:()=>table.slice(r-1,r-1+n).map(x=>Array.from({length:m},(_,i)=>x[c-1+i]??"")),getNotes:()=>Array.from({length:n},(_,i)=>Array.from({length:m},(_,j)=>c+j===3?(notes[r+i-1]??""):"")),getFormulas:()=>Array.from({length:n},(_,i)=>Array.from({length:m},(_,j)=>formulaRows.has(r+i)&&c+j===2?"=IF(FALSE,1,\\\"\\\")":""))})};
+const ctx={ContentService:{MimeType:{JSON:"json"},createTextOutput:x=>({setMimeType(){return JSON.parse(x)}})},PropertiesService:{getScriptProperties:()=>({getProperty:k=>k==="SYNC_TOKEN"?"a".repeat(64):"test"})},LockService:{getScriptLock:()=>({tryLock:()=>{locked=true;return true},hasLock:()=>locked,releaseLock:()=>{locked=false}})},SpreadsheetApp:{openById:()=>({getSheetByName:n=>n==="جزئیات هزینه ها"?sheet:null})},Sheets:{Spreadsheets:{batchUpdate:(data)=>{writes++;for(let q of data.requests) {let u=q.updateCells;if(!u) continue;for(let i=0;i<u.rows.length;i++){let index=u.start.rowIndex+i;if(!table[index]){table[index]=[];notes[index]="";}for(let j=0;j<u.rows[i].values.length;j++){let v=u.rows[i].values[j];table[index][u.start.columnIndex+j]=v.userEnteredValue?.numberValue??v.userEnteredValue?.stringValue??"";if(v.note)notes[index]=v.note;}}}}}}};
 vm.createContext(ctx);
 vm.runInContext(require("fs").readFileSync(require("path").join(__dirname,"Code.gs"),"utf8"),ctx);
 const request=(rows,token="a".repeat(64),mode)=>ctx.doPost({postData:{contents:JSON.stringify({rows,token,mode})}});
@@ -45,3 +45,12 @@ assert.equal(table[nextFree-1][2],row.amount);
 assert.equal(table[nextFree+1][2],row.amount);
 assert.equal(table[nextFree].length,0);
 console.log("PASS: empty slots before distant formulas, non-contiguous batch, formula preservation");
+
+let extra={...row,id:"E".repeat(43),fullDate:"1405/10/05",time:"12:40:15",destination:"پذیرنده آزمایشی"};
+assert.equal(request([extra]).ok,true);
+let ex=notes.findIndex(x=>x.endsWith(extra.id));
+assert.deepEqual(table[ex].slice(6,9),["1405/10/05","12:40:15","پذیرنده آزمایشی"]);
+assert.equal(request([{...extra,id:"F".repeat(43),fullDate:"1405/11/05"}]).ok,false);
+assert.equal(request([{...extra,id:"G".repeat(43),time:"25:40"}]).ok,false);
+assert.equal(request([extra]).ok,true);
+console.log("PASS: extended date, clock and destination, legacy requests, invalid date/time and replay");
