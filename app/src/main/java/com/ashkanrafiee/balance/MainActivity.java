@@ -1398,6 +1398,7 @@ public class MainActivity extends Activity {
             getString(R.string.backup_action_restore),
             getString(R.string.scan_reread_action),
             getString(R.string.sheets_sync),
+            getString(R.string.sheets_update),
             getString(R.string.scan_reset_title)
         };
         int[] summaries = {
@@ -1405,6 +1406,7 @@ public class MainActivity extends Activity {
             R.string.data_restore_summary,
             R.string.data_reread_summary,
             R.string.sheets_explanation,
+            R.string.sheets_update_summary,
             R.string.data_reset_summary
         };
         ArrayAdapter<String> actions = new ArrayAdapter<>(this,
@@ -1444,7 +1446,8 @@ public class MainActivity extends Activity {
                             (confirm, button) -> view.refresh(false, false, false, true))
                         .create());
                     case 3 -> SheetsSync.show(MainActivity.this);
-                    case 4 -> hardRefreshDialog();
+                    case 4 -> startActivity(new Intent(MainActivity.this, SheetsUpdateActivity.class));
+                    case 5 -> hardRefreshDialog();
                 }
             })
             .create());

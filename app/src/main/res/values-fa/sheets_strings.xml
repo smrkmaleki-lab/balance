@@ -2,7 +2,7 @@
 <resources>
 <string name="sheets_app_name">بالانس شیت</string>
 <string name="sheets_sync">همگام‌سازی گوگل شیت</string>
-<string name="sheets_explanation">فقط برداشت‌های جدید از زمان نصب، به تومان و با روز و ماه شمسی ثبت می‌شوند. متن پیامک، نام بانک و موجودی ارسال نمی‌شود.</string>
+<string name="sheets_explanation">فقط برداشت‌های جدید از زمان نصب، به تومان و با تاریخ شمسی، ساعت و مقصد مشخص ثبت می‌شوند. متن پیامک، نام بانک و موجودی ارسال نمی‌شود.</string>
 <string name="sheets_last_status">وضعیت: %1$s</string>
 <string name="sheets_url">آدرس برنامه Apps Script</string>
 <string name="sheets_token">کلید خصوصی همگام‌سازی (برای حفظ کلید خالی بگذارید)</string>
@@ -15,4 +15,14 @@
 <string name="sheets_test_failed">تست ناموفق بود. اینترنت، آدرس، توکن یا نسخه اسکریپت را بررسی کنید. تأیید موفقیت دریافت نشد.</string>
 <string name="sheets_connected">اتصال موفق بود. هیچ سطری ایجاد نشد.</string>
 <string name="sheets_test_written">تراکنش تستی ۰ تومانی در شیت تأیید شد.</string>
+
+<string name="sheets_update">بررسی به‌روزرسانی</string>
+<string name="sheets_update_summary">دانلود و نصب آخرین APK امضاشده از گیت‌هاب.</string>
+<string name="sheets_update_checking">در حال بررسی به‌روزرسانی در گیت‌هاب…</string>
+<string name="sheets_update_current">آخرین نسخه نصب شده است.</string>
+<string name="sheets_update_downloading">در حال دانلود و بررسی صحت نسخه %1$s…</string>
+<string name="sheets_update_ready">نسخه %1$s تأیید شد. نصب را در اندروید تأیید کنید.</string>
+<string name="sheets_update_install">نصب به‌روزرسانی</string>
+<string name="sheets_update_permission">اجازه نصب از بالانس شیت را در تنظیمات اندروید فعال و نصب را تأیید کنید.</string>
+<string name="sheets_update_failed">دانلود یا بررسی صحت به‌روزرسانی ناموفق بود. اینترنت را بررسی و دوباره تلاش کنید.</string>
 </resources>

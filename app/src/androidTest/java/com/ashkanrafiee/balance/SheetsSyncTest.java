@@ -40,6 +40,19 @@ public class SheetsSyncTest {
         assertNull(SheetsDetails.explicitDestination("شماره کارت: 1111222233331234"));
         assertNull(SheetsDetails.safeDestination("رمز یکبار مصرف 123456"));
     }
+    @Test public void updaterUsesOnlyTrustedHttpsHosts() throws Exception {
+        assertTrue(SheetsUpdateActivity.allowed(new java.net.URL("https://github.com/smrkmaleki-lab/balance")));
+        assertTrue(SheetsUpdateActivity.allowed(new java.net.URL("https://release-assets.githubusercontent.com/file")));
+        assertFalse(SheetsUpdateActivity.allowed(new java.net.URL("https://github.com.evil.example/file")));
+        assertFalse(SheetsUpdateActivity.allowed(new java.net.URL("http://github.com/file")));
+        assertFalse(SheetsUpdateActivity.allowed(new java.net.URL("https://github.com:444/file")));
+        String tag="sheets-123456abcdef";
+        String url="https://github.com/smrkmaleki-lab/balance/releases/download/"+tag+"/Balance-Sheets.apk";
+        JSONObject rel=new JSONObject().put("assets",new org.json.JSONArray().put(new JSONObject().put("name","Balance-Sheets.apk").put("browser_download_url",url)));
+        assertEquals(url,SheetsUpdateActivity.asset(rel,tag,"Balance-Sheets.apk"));
+        try { SheetsUpdateActivity.asset(rel,tag,"update.json"); fail("missing manifest accepted"); }
+        catch(java.io.IOException expected) {}
+    }
     @Test public void onlyGoogleEndpointAccepted() {
         assertTrue(SheetsSync.validEndpoint("https://script.google.com/macros/s/abc_123/exec"));
         assertFalse(SheetsSync.validEndpoint("https://script.google.com.evil.example/macros/s/abc/exec"));

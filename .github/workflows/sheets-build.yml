@@ -42,6 +42,18 @@ jobs:
           test "$cert" = "9c4502120865640da3232a2248107fb309bb275dc17b023f8ef0e9d5ab4c7677"
           echo "Verified permanent signing certificate: $cert"
           sha256sum Balance-Sheets.apk > SHA256SUMS
+      - name: Generate signed APK update metadata
+        run: |
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging Balance-Sheets.apk > "$RUNNER_TEMP/apk-badging.txt"
+          python3 - <<'PY'
+          import hashlib, json, os, re
+          from pathlib import Path
+          line=Path(os.environ["RUNNER_TEMP"],"apk-badging.txt").read_text().splitlines()[0]
+          m=re.search(r"name='([^']+)' versionCode='(\d+)' versionName='([^']+)'",line)
+          assert m and m[1]=="com.ashkanrafiee.balance.sheets"
+          data={"packageName":m[1],"versionCode":int(m[2]),"versionName":m[3],"sha256":hashlib.sha256(Path("Balance-Sheets.apk").read_bytes()).hexdigest(),"certificateSha256":"9c4502120865640da3232a2248107fb309bb275dc17b023f8ef0e9d5ab4c7677"}
+          Path("update.json").write_text(json.dumps(data)+"\n")
+          PY
       - name: Check first release signing compatibility
         env:
           GH_TOKEN: ${{ github.token }}
@@ -60,9 +72,10 @@ jobs:
           path: |
             Balance-Sheets.apk
             SHA256SUMS
+            update.json
       - name: Publish APK
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="sheets-${GITHUB_SHA:0:12}"
-          gh release create "$tag" Balance-Sheets.apk SHA256SUMS --target "$GITHUB_SHA" --title "Balance Sheets – permanent signing" --notes "Connection test, explicit 0 Toman test row, offline backlog sync. First debug APK requires one-time reinstall due to signing key change; subsequent official updates retain data. See google-sheets/README.md."
+          gh release create "$tag" Balance-Sheets.apk SHA256SUMS update.json --target "$GITHUB_SHA" --title "Balance Sheets – permanent signing" --notes "Full Jalali date, clock and verified destination; offline sync, tests, and built-in GitHub updater. Update in place from permanently signed versions. See google-sheets/README.md."
