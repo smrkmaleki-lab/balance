@@ -2,7 +2,7 @@
 <resources>
 <string name="sheets_app_name">Balance Sheets</string>
 <string name="sheets_sync">Google Sheets sync</string>
-<string name="sheets_explanation">Opt in to export only new withdrawals since installation, as positive Toman amounts, with Persian date, clock and known recipient. No raw SMS, bank name or account balance is sent.</string>
+<string name="sheets_explanation">Only explicitly selected accounts export new withdrawals after selection. All accounts are off by default. Enable accounts using their three-dot menu. Amounts are Toman; raw SMS and account details are not sent.</string>
 <string name="sheets_last_status">Status: %1$s</string>
 <string name="sheets_url">Apps Script deployment URL</string>
 <string name="sheets_token">Private sync token (leave empty to keep)</string>
@@ -25,4 +25,10 @@
 <string name="sheets_update_install">Install update</string>
 <string name="sheets_update_permission">Allow installation from Balance Sheets in Android settings, then confirm the update.</string>
 <string name="sheets_update_failed">Update could not be verified or downloaded. Check your internet and try again.</string>
+
+<string name="sheets_account_sync">Sync expenses to Google Sheets</string>
+<string name="sheets_account_sync_on">Sync enabled for this account. Only expenses from now on will be sent.</string>
+<string name="sheets_account_sync_off">Sync disabled for this account.</string>
+<string name="sheets_account_sync_error">Could not save this account’s sync setting.</string>
+<string name="sheets_no_accounts">No accounts selected</string>
 </resources>

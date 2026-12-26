@@ -4233,11 +4233,21 @@ public class MainActivity extends Activity {
             String[] options = {
                 getString(isExcluded ? R.string.action_include : R.string.action_exclude),
                 getString(R.string.action_copy_balance),
-                getString(R.string.figure_title)
+                getString(R.string.figure_title),
+                getString(R.string.sheets_account_sync)
+            };
+            boolean syncChecked=SheetsSelection.selected(MainActivity.this,key);
+            ArrayAdapter<String> menuAdapter=new ArrayAdapter<String>(MainActivity.this,android.R.layout.simple_list_item_1,options){
+                @Override public View getView(int position,View convertView,ViewGroup parent){
+                    if(position!=3)return super.getView(position,null,parent);
+                    android.widget.CheckedTextView item=(android.widget.CheckedTextView)android.view.LayoutInflater.from(MainActivity.this)
+                        .inflate(android.R.layout.simple_list_item_multiple_choice,parent,false);
+                    item.setText(getItem(position));item.setChecked(syncChecked);return item;
+                }
             };
             showDialog(new android.app.AlertDialog.Builder(MainActivity.this)
                 .setTitle(displayName)
-                .setItems(options, (d, which) -> {
+                .setAdapter(menuAdapter, (d, which) -> {
                     if (which == 0) {
                         BalanceData.toggleExcluded(MainActivity.this, key);
                         updateDisplayedBanks(MainActivity.this);
@@ -4251,6 +4261,13 @@ public class MainActivity extends Activity {
                             Toast.LENGTH_SHORT).show();
                     } else if (which == 1) {
                         copyBalance(displayName, amount);
+                    } else if (which == 3) {
+                        try {
+                            boolean next=!SheetsSelection.selected(MainActivity.this,key);
+                            if(!SheetsSelection.set(MainActivity.this,key,next))throw new IllegalStateException();
+                            SheetsSync.schedule(MainActivity.this,true);
+                            Toast.makeText(MainActivity.this,next?R.string.sheets_account_sync_on:R.string.sheets_account_sync_off,Toast.LENGTH_LONG).show();
+                        } catch(Exception e){Toast.makeText(MainActivity.this,R.string.sheets_account_sync_error,Toast.LENGTH_LONG).show();}
                     } else {
                         if (hidden || !mainResumed || LockManager.isSessionLocked()) return;
                         Bank bank = banks.get(key);

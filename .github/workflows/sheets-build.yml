@@ -21,6 +21,10 @@ jobs:
       - run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
       - uses: gradle/actions/setup-gradle@v4
       - run: node google-sheets/test.cjs
+      - name: Test per-account sync policy
+        run: |
+          javac -d "$RUNNER_TEMP/account-policy" app/src/main/java/com/ashkanrafiee/balance/SheetsAccountPolicy.java google-sheets/AccountPolicyTest.java
+          java -cp "$RUNNER_TEMP/account-policy" com.ashkanrafiee.balance.AccountPolicyTest
       - run: bash ./gradlew assembleDebug assembleDebugAndroidTest
       - name: Sign with permanent fork key
         env:
@@ -78,4 +82,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="sheets-${GITHUB_SHA:0:12}"
-          gh release create "$tag" Balance-Sheets.apk SHA256SUMS update.json --target "$GITHUB_SHA" --title "Balance Sheets – permanent signing" --notes "Full Jalali date, clock and verified destination; offline sync, tests, and built-in GitHub updater. Update in place from permanently signed versions. See google-sheets/README.md."
+          gh release create "$tag" Balance-Sheets.apk SHA256SUMS update.json --target "$GITHUB_SHA" --title "Balance Sheets – permanent signing" --notes "Per-account opt-in sync (off by default), full Jalali date/time, offline sync, tests, and built-in updater. Update in place from permanently signed versions. See google-sheets/README.md."

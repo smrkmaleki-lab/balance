@@ -53,6 +53,27 @@ public class SheetsSyncTest {
         try { SheetsUpdateActivity.asset(rel,tag,"update.json"); fail("missing manifest accepted"); }
         catch(java.io.IOException expected) {}
     }
+    @Test public void accountSyncIsOffByDefaultAndNotBankWide() {
+        java.util.Map<String,Long> selected=new java.util.HashMap<>();
+        Transaction a=new Transaction("Bank","1234",200,-1000,"a");
+        Transaction b=new Transaction("Bank","5678",200,-1000,"b");
+        Transaction unknown=new Transaction("Bank",null,200,-1000,"c");
+        assertFalse(SheetsSelection.allows(selected,a));
+        selected.put(BalanceData.storageKey("Bank","1234"),100L);
+        assertTrue(SheetsSelection.allows(selected,a));
+        assertFalse(SheetsSelection.allows(selected,b));
+        assertFalse(SheetsSelection.allows(selected,unknown));
+        assertFalse(SheetsSelection.allows(selected,new Transaction("Bank","1234",99,-1000,"d")));
+        assertFalse(SheetsSelection.allows(selected,new Transaction("Bank","1234",200,1000,"e")));
+        selected.remove(BalanceData.storageKey("Bank","1234"));
+        assertFalse(SheetsSelection.allows(selected,a));
+        selected.put(BalanceData.storageKey("Bank","1234"),300L);
+        assertFalse(SheetsSelection.allows(selected,a));
+        assertTrue(SheetsSelection.allows(selected,new Transaction("Bank","1234",301,-1000,"f")));
+        selected.put("Bank",100L);
+        assertTrue(SheetsSelection.allows(selected,unknown));
+        assertFalse(SheetsSelection.allows(selected,b));
+    }
     @Test public void onlyGoogleEndpointAccepted() {
         assertTrue(SheetsSync.validEndpoint("https://script.google.com/macros/s/abc_123/exec"));
         assertFalse(SheetsSync.validEndpoint("https://script.google.com.evil.example/macros/s/abc/exec"));

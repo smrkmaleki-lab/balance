@@ -52,6 +52,16 @@ final class SheetsSync {
         if (!enabled(c)) return;
         JobScheduler scheduler = c.getSystemService(JobScheduler.class);
         if (scheduler == null) return;
+        try {
+            if(SheetsSelection.read(c).isEmpty()){
+                scheduler.cancel(PERIODIC_JOB); scheduler.cancel(NOW_JOB); scheduler.cancel(SMS_WATCH_JOB);
+                prefs(c).edit().putString("status","No accounts selected").apply();
+                return;
+            }
+        } catch(Exception e){
+            prefs(c).edit().putString("status","Selection unavailable").apply();
+            return;
+        }
         ComponentName service = new ComponentName(c, SheetsSyncJob.class);
         if (scheduler.getPendingJob(PERIODIC_JOB) == null)
             scheduler.schedule(new JobInfo.Builder(PERIODIC_JOB, service)
@@ -66,6 +76,7 @@ final class SheetsSync {
     /** Content-triggered scan works without connectivity, then the pending network job syncs on reconnection. */
     static void armSmsWatch(Context c, boolean replace) {
         if (!enabled(c) || c.checkSelfPermission(android.Manifest.permission.READ_SMS)!=PackageManager.PERMISSION_GRANTED) return;
+        try { if(SheetsSelection.read(c).isEmpty())return; } catch(Exception e){return;}
         JobScheduler scheduler = c.getSystemService(JobScheduler.class);
         if (scheduler==null || (!replace && scheduler.getPendingJob(SMS_WATCH_JOB)!=null)) return;
         scheduler.schedule(new JobInfo.Builder(SMS_WATCH_JOB,new ComponentName(c,SheetsSyncJob.class))
@@ -92,8 +103,11 @@ final class SheetsSync {
         int pad = (int)(20 * a.getResources().getDisplayMetrics().density);
         form.setPadding(pad, pad/2, pad, pad/2);
         TextView info = new TextView(a);
+        String lastStatus=p.getString("status","—");
+        if("No accounts selected".equals(lastStatus))lastStatus=a.getString(R.string.sheets_no_accounts);
+        if("Selection unavailable".equals(lastStatus))lastStatus=a.getString(R.string.sheets_account_sync_error);
         info.setText(a.getString(R.string.sheets_explanation) + "\n" +
-            a.getString(R.string.sheets_last_status, p.getString("status", "—")));
+            a.getString(R.string.sheets_last_status,lastStatus));
         form.addView(info);
         EditText url = new EditText(a);
         url.setSingleLine(true);
@@ -232,6 +246,11 @@ final class SheetsSync {
     static synchronized boolean run(Context c) throws Exception {
         if (!enabled(c)) return true;
         SharedPreferences p = prefs(c);
+        java.util.Map<String,Long> selected=SheetsSelection.read(c);
+        if(selected.isEmpty()){
+            p.edit().putString("status","No accounts selected").apply();
+            return true;
+        }
         String url = p.getString("url","");
         String token = BalanceData.decryptStorePayload(p.getString("token",""));
         if (!validEndpoint(url)) throw new IllegalStateException();
@@ -248,26 +267,27 @@ final class SheetsSync {
         } else key = Base64.decode(BalanceData.decryptStorePayload(keyValue),Base64.NO_WRAP);
         java.util.Map<String,SheetsDetails> details;
         try { details=SheetsDetails.read(c,installed,t->{
-            try{return !p.getBoolean("sent."+transactionId(t,key),false);}
+            try{return SheetsSelection.allows(selected,t) && !p.getBoolean("sent."+transactionId(t,key),false);}
             catch(Exception e){return false;}
         }); } catch(Exception e){details=new java.util.HashMap<>();}
         // Page a stable store snapshot; bounded memory and batches, with no total transaction cap.
         // On interruption, revision change or timeout the next job starts at the beginning and skips
         // acknowledged IDs. A missed acknowledgment is replay-safe on the server.
         long deadline=android.os.SystemClock.elapsedRealtime()+240_000L;
-        ArrayList<JSONObject> rows = new ArrayList<>(BATCH);
+        ArrayList<PendingRow> rows = new ArrayList<>(BATCH);
         TransactionStore.Page page = TransactionStore.page(c,-1,256);
         while (page!=null) {
             for (Transaction t:page.rows) {
                 if (Thread.currentThread().isInterrupted() || android.os.SystemClock.elapsedRealtime()>=deadline)
                     return false;
+                if(!SheetsSelection.allows(selected,t))continue;
                 JSONObject r=row(t,installed,key);
                 if (r==null || p.getBoolean("sent."+r.getString("id"),false)) continue;
                 SheetsDetails d=details.get(BalanceData.noteKey(t));
                 String time=d==null||d.time==null?SheetsDetails.timeAt(t.date,false)+" (زمان ثبت‌شده)":d.time;
                 if(!time.isEmpty())r.put("time",time);
                 if(d!=null&&d.destination!=null)r.put("destination",d.destination);
-                rows.add(r);
+                rows.add(new PendingRow(t,r));
                 if (rows.size()==BATCH) {
                     if (!sendBatch(c,p,url,token,rows)) return false;
                     rows.clear();
@@ -277,13 +297,25 @@ final class SheetsSync {
             page=TransactionStore.page(c,page,256);
         }
         if (!rows.isEmpty() && !sendBatch(c,p,url,token,rows)) return false;
-        p.edit().putString("status","OK").apply();
+        p.edit().putString("status",SheetsSelection.read(c).isEmpty()?"No accounts selected":"OK").apply();
         return true;
     }
+    private static final class PendingRow {
+        final Transaction transaction;
+        final JSONObject payload;
+        PendingRow(Transaction transaction,JSONObject payload){this.transaction=transaction;this.payload=payload;}
+    }
     private static boolean sendBatch(Context c,SharedPreferences p,String url,String token,
-            ArrayList<JSONObject> rows) throws Exception {
+            ArrayList<PendingRow> pending) throws Exception {
         if (!enabled(c) || !url.equals(p.getString("url","")) || Thread.currentThread().isInterrupted())
             return false;
+        // Recheck local opt-in immediately before dispatch. Never put account keys into the payload.
+        java.util.Map<String,Long> selected=SheetsSelection.read(c);
+        ArrayList<JSONObject> rows=new ArrayList<>(pending.size());
+        for(PendingRow entry:pending)
+            if(SheetsSelection.allows(selected,entry.transaction))rows.add(entry.payload);
+        if(rows.isEmpty())return true;
+        if(!enabled(c)||!url.equals(p.getString("url",""))||Thread.currentThread().isInterrupted())return false;
         JSONObject request=new JSONObject().put("token",token).put("rows",new JSONArray(rows));
         JSONObject response=post(url,request);
         if (!response.optBoolean("ok")) throw new IllegalStateException();
