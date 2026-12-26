@@ -1,8 +1,8 @@
 
 const assert=require("assert");
 const vm=require("vm");
-let table=[["تاریخ","ماه","مقدار","دسته بندی","زیر دسته بندی","توضیحات"],[1,"دی",100,"manual","", "note"]], notes=["",""], writes=0, locked=false;
-const sheet={getSheetId:()=>2,getLastRow:()=>table.length,getMaxRows:()=>1000,getRange:(r,c,n,m)=>({getValues:()=>table.slice(r-1,r-1+n).map(x=>Array.from({length:m},(_,i)=>x[c-1+i]??"")),getNotes:()=>notes.slice(r-1,r-1+n).map(x=>[x]),getFormulas:()=>Array.from({length:n},()=>Array(m).fill(""))})};
+let formulaRows=new Set(); let table=[["تاریخ","ماه","مقدار","دسته بندی","زیر دسته بندی","توضیحات"],[1,"دی",100,"manual","", "note"]], notes=["",""], writes=0, locked=false;
+const sheet={getSheetId:()=>2,getLastRow:()=>table.length,getMaxRows:()=>1000,getRange:(r,c,n,m)=>({getValues:()=>table.slice(r-1,r-1+n).map(x=>Array.from({length:m},(_,i)=>x[c-1+i]??"")),getNotes:()=>Array.from({length:n},(_,i)=>Array.from({length:m},(_,j)=>c+j===3?(notes[r+i-1]??""):"")),getFormulas:()=>Array.from({length:n},(_,i)=>Array.from({length:m},(_,j)=>formulaRows.has(r+i)&&c+j===2?"=IF(FALSE,1,\\\"\\\")":""))})};
 const ctx={ContentService:{MimeType:{JSON:"json"},createTextOutput:x=>({setMimeType(){return JSON.parse(x)}})},PropertiesService:{getScriptProperties:()=>({getProperty:k=>k==="SYNC_TOKEN"?"a".repeat(64):"test"})},LockService:{getScriptLock:()=>({tryLock:()=>{locked=true;return true},hasLock:()=>locked,releaseLock:()=>{locked=false}})},SpreadsheetApp:{openById:()=>({getSheetByName:n=>n==="جزئیات هزینه ها"?sheet:null})},Sheets:{Spreadsheets:{batchUpdate:(data)=>{writes++;for(let q of data.requests) {let u=q.updateCells;if(!u) continue;for(let i=0;i<u.rows.length;i++){let index=u.start.rowIndex+i;if(!table[index]){table[index]=[];notes[index]="";}for(let j=0;j<u.rows[i].values.length;j++){let v=u.rows[i].values[j];table[index][u.start.columnIndex+j]=v.userEnteredValue.numberValue??v.userEnteredValue.stringValue;if(v.note)notes[index]=v.note;}}}}}}};
 vm.createContext(ctx);
 vm.runInContext(require("fs").readFileSync(require("path").join(__dirname,"Code.gs"),"utf8"),ctx);
@@ -35,3 +35,13 @@ assert.equal(table.length,before+1250);
 assert.equal(new Set(notes.slice(before)).size,1250);
 assert.equal(request(backlog.slice(0,51)).ok,false);
 console.log("PASS: 1,250 offline withdrawals, 25 batches, replay of each batch without duplicates");
+
+const nextFree=table.length+1;
+table.push([],[],[],[]);notes.push("","","","");
+formulaRows.add(nextFree+1);
+const hole=[{...row,id:"C".repeat(43)},{...row,id:"D".repeat(43)}];
+assert.equal(request(hole).ok,true);
+assert.equal(table[nextFree-1][2],row.amount);
+assert.equal(table[nextFree+1][2],row.amount);
+assert.equal(table[nextFree].length,0);
+console.log("PASS: empty slots before distant formulas, non-contiguous batch, formula preservation");

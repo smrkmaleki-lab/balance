@@ -39,15 +39,15 @@ function doPost(e) {
       return reply_({ok:false});
     // Scan existing content and notes only in the relevant columns, never change existing rows.
     const n=Math.max(sheet.getLastRow(),1);
-    const notes=n>1?sheet.getRange(2,3,n-1,1).getNotes():[];
+    const notes=n>1?sheet.getRange(2,1,n-1,6).getNotes():[];
     const values=n>1?sheet.getRange(2,1,n-1,6).getValues():[];
     const formulas=n>1?sheet.getRange(2,1,n-1,6).getFormulas():[];
     const seen=new Set();
-    let last=1;
+    const occupied=new Set();
     for(let i=0;i<values.length;i++) {
-      const note=notes[i][0];
+      const note=notes[i][2];
       if(note.startsWith(PREFIX)) seen.add(note.slice(PREFIX.length));
-      if(note || values[i].some(v=>v!=="" && v!==null) || formulas[i].some(Boolean)) last=i+2;
+      if(notes[i].some(Boolean) || values[i].some(v=>v!=="" && v!==null) || formulas[i].some(Boolean)) occupied.add(i+2);
     }
     const rows=[];
     for(const r of body.rows) {
@@ -55,7 +55,15 @@ function doPost(e) {
       seen.add(r.id); rows.push(r);
     }
     if(rows.length) {
-      const needed=last+rows.length;
+      // Fill the first genuinely empty data rows, ignoring distant template/formula rows.
+      // Never overwrite a formula, cell note or a manually entered value.
+      const targets=[];
+      let candidate=2;
+      for(const row of rows) {
+        while(occupied.has(candidate)) candidate++;
+        targets.push(candidate++);
+      }
+      const needed=targets[targets.length-1];
       const requests=[];
       if(needed>sheet.getMaxRows()) {
         requests.push({appendDimension:{sheetId:sheet.getSheetId(),dimension:"ROWS",length:needed-sheet.getMaxRows()}});
@@ -63,13 +71,17 @@ function doPost(e) {
         requests.push({copyPaste:{source:{sheetId:sheet.getSheetId(),startRowIndex:sheet.getMaxRows()-1,endRowIndex:sheet.getMaxRows(),startColumnIndex:0,endColumnIndex:6},destination:{sheetId:sheet.getSheetId(),startRowIndex:sheet.getMaxRows(),endRowIndex:needed,startColumnIndex:0,endColumnIndex:6},pasteType:"PASTE_FORMAT"}});
         requests.push({copyPaste:{source:{sheetId:sheet.getSheetId(),startRowIndex:sheet.getMaxRows()-1,endRowIndex:sheet.getMaxRows(),startColumnIndex:3,endColumnIndex:5},destination:{sheetId:sheet.getSheetId(),startRowIndex:sheet.getMaxRows(),endRowIndex:needed,startColumnIndex:3,endColumnIndex:5},pasteType:"PASTE_DATA_VALIDATION"}});
       }
-      // A-C + opaque id in amount cell note are committed atomically. D-F are untouched.
-      requests.push({updateCells:{start:{sheetId:sheet.getSheetId(),rowIndex:last,columnIndex:0},
-        rows:rows.map(r=>({values:[{userEnteredValue:{numberValue:r.day}},
-           {userEnteredValue:{stringValue:r.month}},{userEnteredValue:{numberValue:r.amount},note:PREFIX+r.id}]})),
-        fields:"userEnteredValue,note"}});
-      // Test row alone gets a fixed description; regular withdrawals never write D-F.
-      if(test) requests.push({updateCells:{start:{sheetId:sheet.getSheetId(),rowIndex:last,columnIndex:5},
+      // Group contiguous targets. Keep D-F manual except the explicit test description.
+      for(let start=0;start<rows.length;) {
+        let end=start+1;
+        while(end<rows.length && targets[end]===targets[end-1]+1) end++;
+        requests.push({updateCells:{start:{sheetId:sheet.getSheetId(),rowIndex:targets[start]-1,columnIndex:0},
+          rows:rows.slice(start,end).map(r=>({values:[{userEnteredValue:{numberValue:r.day}},
+            {userEnteredValue:{stringValue:r.month}},{userEnteredValue:{numberValue:r.amount},note:PREFIX+r.id}]})),
+          fields:"userEnteredValue,note"}});
+        start=end;
+      }
+      if(test) requests.push({updateCells:{start:{sheetId:sheet.getSheetId(),rowIndex:targets[0]-1,columnIndex:5},
         rows:[{values:[{userEnteredValue:{stringValue:"این مقدار برای تست اتصال Balance Sheets است"}}]}],
         fields:"userEnteredValue"}});
       Sheets.Spreadsheets.batchUpdate({requests},id);
