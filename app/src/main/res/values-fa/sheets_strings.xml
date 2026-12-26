@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+<string name="sheets_app_name">بالانس شیت</string>
+<string name="sheets_sync">همگام‌سازی گوگل شیت</string>
+<string name="sheets_explanation">فقط برداشت‌های جدید از زمان نصب، به تومان و با روز و ماه شمسی ثبت می‌شوند. متن پیامک، نام بانک و موجودی ارسال نمی‌شود.</string>
+<string name="sheets_last_status">وضعیت: %1$s</string>
+<string name="sheets_url">آدرس برنامه Apps Script</string>
+<string name="sheets_token">کلید خصوصی همگام‌سازی (برای حفظ کلید خالی بگذارید)</string>
+<string name="sheets_disable">غیرفعال</string>
+<string name="sheets_save">ذخیره و همگام‌سازی</string>
+<string name="sheets_invalid">آدرس و کلید خصوصی را بررسی کنید.</string>
+</resources>

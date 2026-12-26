@@ -1,3 +1,7 @@
+# Balance Sheets — unofficial fork
+
+This fork adds opt-in private Google Sheets withdrawal syncing to Balance. Unlike upstream, this build requests Internet permission. The feature is disabled by default; see [private setup](google-sheets/README.md). [APK releases](https://github.com/smrkmaleki-lab/balance/releases). Upstream remains [AshkanRafiee/balance](https://github.com/AshkanRafiee/balance).
+
 <p align="center">
   <img src="fastlane/metadata/android/en-US/images/icon.png" width="88" alt="Balance icon">
 </p>

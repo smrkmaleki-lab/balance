@@ -248,6 +248,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        SheetsSync.schedule(this, true);
         LockManager.cancelPendingLock();
         if (onboardingPending) return;
         mainResumed = true;
@@ -1396,12 +1397,14 @@ public class MainActivity extends Activity {
             getString(R.string.backup_action_create),
             getString(R.string.backup_action_restore),
             getString(R.string.scan_reread_action),
+            getString(R.string.sheets_sync),
             getString(R.string.scan_reset_title)
         };
         int[] summaries = {
             R.string.data_create_summary,
             R.string.data_restore_summary,
             R.string.data_reread_summary,
+            R.string.sheets_explanation,
             R.string.data_reset_summary
         };
         ArrayAdapter<String> actions = new ArrayAdapter<>(this,
@@ -1440,7 +1443,8 @@ public class MainActivity extends Activity {
                         .setPositiveButton(R.string.scan_reread_action,
                             (confirm, button) -> view.refresh(false, false, false, true))
                         .create());
-                    case 3 -> hardRefreshDialog();
+                    case 3 -> SheetsSync.show(MainActivity.this);
+                    case 4 -> hardRefreshDialog();
                 }
             })
             .create());

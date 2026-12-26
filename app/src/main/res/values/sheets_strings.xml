@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+<string name="sheets_app_name">Balance Sheets</string>
+<string name="sheets_sync">Google Sheets sync</string>
+<string name="sheets_explanation">Opt in to export only new withdrawals since installation, as positive Toman amounts, with Persian day and month. No SMS, bank name or account balance is sent.</string>
+<string name="sheets_last_status">Status: %1$s</string>
+<string name="sheets_url">Apps Script deployment URL</string>
+<string name="sheets_token">Private sync token (leave empty to keep)</string>
+<string name="sheets_disable">Disable</string>
+<string name="sheets_save">Save and sync</string>
+<string name="sheets_invalid">Check the deployment URL and private token.</string>
+</resources>

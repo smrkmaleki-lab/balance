@@ -1,0 +1,200 @@
+package com.ashkanrafiee.balance;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.job.JobInfo;
+import android.app.job.JobScheduler;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.os.Build;
+import android.text.InputType;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
+import org.json.JSONObject;
+import org.json.JSONArray;
+import java.io.InputStream;
+import java.io.ByteArrayOutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
+import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.TimeZone;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import android.util.Base64;
+
+/** Opt-in expense export. No changes to the upstream parser or transaction database. */
+final class SheetsSync {
+    private static final String PREFS = "sheets_sync";
+    private static final int PERIODIC_JOB = 583021;
+    private static final int NOW_JOB = 583022;
+    private static final int BATCH = 50;
+    private static final String[] MONTHS = {"فروردین","اردیبهشت","خرداد","تیر","مرداد","شهریور",
+            "مهر","آبان","آذر","دی","بهمن","اسفند"};
+    private SheetsSync() {}
+    private static SharedPreferences prefs(Context c) {
+        return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    }
+    static boolean enabled(Context c) { return prefs(c).getBoolean("enabled", false); }
+    static boolean validEndpoint(String url) {
+        return url.matches("https://script\\.google\\.com/macros/s/[A-Za-z0-9_-]+/exec");
+    }
+    static void schedule(Context c, boolean now) {
+        if (!enabled(c)) return;
+        JobScheduler scheduler = c.getSystemService(JobScheduler.class);
+        if (scheduler == null) return;
+        ComponentName service = new ComponentName(c, SheetsSyncJob.class);
+        if (scheduler.getPendingJob(PERIODIC_JOB) == null)
+            scheduler.schedule(new JobInfo.Builder(PERIODIC_JOB, service)
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                .setPersisted(true).setPeriodic(15 * 60 * 1000L).build());
+        if (now && scheduler.getPendingJob(NOW_JOB) == null)
+            scheduler.schedule(new JobInfo.Builder(NOW_JOB, service)
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                .setBackoffCriteria(30_000, JobInfo.BACKOFF_POLICY_EXPONENTIAL).build());
+    }
+    static void disable(Context c) {
+        prefs(c).edit().putBoolean("enabled", false).commit();
+        JobScheduler scheduler = c.getSystemService(JobScheduler.class);
+        if (scheduler != null) { scheduler.cancel(PERIODIC_JOB); scheduler.cancel(NOW_JOB); }
+    }
+    static void show(Activity a) {
+        android.content.SharedPreferences p = prefs(a);
+        LinearLayout form = new LinearLayout(a);
+        form.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int)(20 * a.getResources().getDisplayMetrics().density);
+        form.setPadding(pad, pad/2, pad, pad/2);
+        TextView info = new TextView(a);
+        info.setText(a.getString(R.string.sheets_explanation) + "\n" +
+            a.getString(R.string.sheets_last_status, p.getString("status", "—")));
+        form.addView(info);
+        EditText url = new EditText(a);
+        url.setSingleLine(true);
+        url.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        url.setHint(R.string.sheets_url);
+        url.setText(p.getString("url", ""));
+        form.addView(url);
+        EditText token = new EditText(a);
+        token.setSingleLine(true);
+        token.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        token.setHint(R.string.sheets_token);
+        form.addView(token);
+        AlertDialog dialog = new AlertDialog.Builder(a).setTitle(R.string.sheets_sync)
+            .setView(form).setNegativeButton(android.R.string.cancel, null)
+            .setNeutralButton(R.string.sheets_disable, (d,w) -> disable(a))
+            .setPositiveButton(R.string.sheets_save, null).create();
+        dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+            .setOnClickListener(v -> {
+                String endpoint = url.getText().toString().trim();
+                String secret = token.getText().toString().trim();
+                try {
+                    if (!validEndpoint(endpoint)) { url.setError(a.getString(R.string.sheets_invalid)); return; }
+                    if (!endpoint.equals(p.getString("url","")) && secret.isEmpty()) {
+                        token.setError(a.getString(R.string.sheets_invalid)); return;
+                    }
+                    String sealed = secret.isEmpty() ? p.getString("token", "") :
+                        BalanceData.encryptStorePayload(secret);
+                    if (sealed.isEmpty() || (!secret.isEmpty() && secret.length() < 32)) {
+                        token.setError(a.getString(R.string.sheets_invalid)); return;
+                    }
+                    if (!p.edit().putString("url",endpoint).putString("token",sealed)
+                        .putBoolean("enabled",true).putString("status","Pending").commit())
+                        throw new IllegalStateException();
+                    schedule(a,true);
+                    dialog.dismiss();
+                } catch (Exception ex) { Toast.makeText(a,R.string.sheets_invalid,Toast.LENGTH_LONG).show(); }
+            }));
+        if (dialog.getWindow() != null)
+            dialog.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+        dialog.show();
+    }
+    static JSONObject row(Transaction t, long installed, byte[] key) throws Exception {
+        if (t.date < installed || t.amount >= 0 || t.sig == null || t.sig.isEmpty()) return null;
+        Calendar c = Calendar.getInstance(TimeZone.getTimeZone("Asia/Tehran"));
+        c.setTimeInMillis(t.date);
+        JalaliCalendar j = JalaliCalendar.fromGregorian(c.get(Calendar.YEAR),
+            c.get(Calendar.MONTH)+1,c.get(Calendar.DAY_OF_MONTH));
+        Mac mac = Mac.getInstance("HmacSHA256");
+        mac.init(new SecretKeySpec(key,"HmacSHA256"));
+        String id = Base64.encodeToString(mac.doFinal(t.sig.getBytes(StandardCharsets.UTF_8)),
+            Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING);
+        return new JSONObject().put("id",id).put("day",j.day).put("month",MONTHS[j.month-1])
+            .put("amount",java.math.BigDecimal.valueOf(t.amount).negate().movePointLeft(1));
+    }
+    static synchronized boolean run(Context c) throws Exception {
+        if (!enabled(c)) return true;
+        SharedPreferences p = prefs(c);
+        String url = p.getString("url","");
+        String token = BalanceData.decryptStorePayload(p.getString("token",""));
+        if (!validEndpoint(url)) throw new IllegalStateException();
+        if (c.checkSelfPermission(android.Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED)
+            throw new IllegalStateException();
+        long installed = c.getPackageManager().getPackageInfo(c.getPackageName(),0).firstInstallTime;
+        if (!BalanceData.scanHistoryOutcome(c,null).succeeded()) throw new IllegalStateException();
+        String keyValue = p.getString("key",null);
+        byte[] key;
+        if (keyValue == null) {
+            key = new byte[32]; new SecureRandom().nextBytes(key);
+            if (!p.edit().putString("key",BalanceData.encryptStorePayload(Base64.encodeToString(key,Base64.NO_WRAP))).commit())
+                throw new IllegalStateException();
+        } else key = Base64.decode(BalanceData.decryptStorePayload(keyValue),Base64.NO_WRAP);
+        // Only stage pending minimized payloads; do not hold the transaction-store lock during I/O.
+        ArrayList<JSONObject> rows = new ArrayList<>();
+        TransactionStore.forEach(c,256,t -> {
+            if (rows.size() >= BATCH) return;
+            JSONObject r = row(t,installed,key);
+            if (r != null && !p.getBoolean("sent."+r.getString("id"),false)) rows.add(r);
+        });
+        if (rows.isEmpty()) { p.edit().putString("status","OK").apply(); return true; }
+        if (!enabled(c) || !url.equals(p.getString("url",""))) return true;
+        if (Thread.currentThread().isInterrupted()) return false;
+        JSONObject request = new JSONObject().put("token",token).put("rows",new JSONArray(rows));
+        JSONObject response = post(url,request);
+        if (!response.optBoolean("ok")) throw new IllegalStateException();
+        JSONArray ack = response.getJSONArray("ids");
+        java.util.HashSet<String> ids = new java.util.HashSet<>();
+        for (int i=0;i<ack.length();i++) ids.add(ack.getString(i));
+        SharedPreferences.Editor edit = p.edit();
+        for (JSONObject r:rows) {
+            String id = r.getString("id");
+            if (!ids.contains(id)) throw new IllegalStateException();
+            edit.putBoolean("sent."+id,true);
+        }
+        if (!edit.putString("status","OK").commit()) throw new IllegalStateException();
+        return rows.size() < BATCH;
+    }
+    private static JSONObject post(String endpoint,JSONObject body) throws Exception {
+        URL url = new URL(endpoint);
+        HttpURLConnection conn = (HttpURLConnection)url.openConnection();
+        try {
+            conn.setInstanceFollowRedirects(false); conn.setConnectTimeout(15000); conn.setReadTimeout(30000);
+            conn.setRequestMethod("POST"); conn.setDoOutput(true);
+            conn.setRequestProperty("Content-Type","application/json; charset=utf-8");
+            byte[] data = body.toString().getBytes(StandardCharsets.UTF_8);
+            conn.setFixedLengthStreamingMode(data.length);
+            try (java.io.OutputStream out = conn.getOutputStream()) { out.write(data); }
+            int code = conn.getResponseCode();
+            if (code == 302 || code == 303) {
+                URL next = new URL(url,conn.getHeaderField("Location"));
+                if (!"https".equals(next.getProtocol()) || !"script.googleusercontent.com".equals(next.getHost()))
+                    throw new IllegalStateException();
+                conn.disconnect();
+                conn = (HttpURLConnection)next.openConnection();
+                conn.setInstanceFollowRedirects(false); conn.setConnectTimeout(15000); conn.setReadTimeout(30000);
+                code = conn.getResponseCode();
+            }
+            if (code != 200) throw new IllegalStateException();
+            try (InputStream in = conn.getInputStream(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+                byte[] buf = new byte[4096]; int n;
+                while ((n=in.read(buf))!=-1) { if (out.size()+n>65536) throw new IllegalStateException(); out.write(buf,0,n); }
+                return new JSONObject(out.toString("UTF-8"));
+            }
+        } finally { conn.disconnect(); }
+    }
+}

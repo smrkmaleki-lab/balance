@@ -1,0 +1,76 @@
+// Bound to your own Google Sheet (Extensions -> Apps Script).
+// Enable the advanced Sheets service. Configure SPREADSHEET_ID and SYNC_TOKEN in Script Properties.
+const MONTHS = ["فروردین","اردیبهشت","خرداد","تیر","مرداد","شهریور","مهر","آبان","آذر","دی","بهمن","اسفند"];
+const TAB = "جزئیات هزینه ها";
+const PREFIX = "balance-sync:v1:";
+const HEADERS = ["تاریخ","ماه","مقدار","دسته بندی","زیر دسته بندی","توضیحات"];
+
+function reply_(data) {
+  return ContentService.createTextOutput(JSON.stringify(data)).setMimeType(ContentService.MimeType.JSON);
+}
+function equal_(a,b) {
+  if(typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
+  let d=0; for(let i=0;i<a.length;i++) d |= a.charCodeAt(i)^b.charCodeAt(i);
+  return d===0;
+}
+function valid_(r) {
+  return r && typeof r.id === "string" && /^[A-Za-z0-9_-]{43}$/.test(r.id) &&
+    Number.isInteger(r.day) && r.day>=1 && r.day<=31 && MONTHS.includes(r.month) &&
+    typeof r.amount==="number" && Number.isFinite(r.amount) && r.amount>0 &&
+    r.amount<=Number.MAX_SAFE_INTEGER;
+}
+function doPost(e) {
+  let lock;
+  try {
+    const props = PropertiesService.getScriptProperties();
+    const token = props.getProperty("SYNC_TOKEN");
+    const id = props.getProperty("SPREADSHEET_ID");
+    if(!token || token.length<32 || !id || !e || !e.postData || e.postData.contents.length>65536)
+      return reply_({ok:false});
+    const body=JSON.parse(e.postData.contents);
+    if(!equal_(body.token,token) || !Array.isArray(body.rows) ||
+       body.rows.length>50 || !body.rows.every(valid_)) return reply_({ok:false});
+    lock=LockService.getScriptLock();
+    if(!lock.tryLock(25000)) return reply_({ok:false});
+    const sheet=SpreadsheetApp.openById(id).getSheetByName(TAB);
+    if(!sheet || !sheet.getRange(1,1,1,6).getValues()[0].every((v,i)=>v===HEADERS[i]))
+      return reply_({ok:false});
+    // Scan existing content and notes only in the relevant columns, never change existing rows.
+    const n=Math.max(sheet.getLastRow(),1);
+    const notes=n>1?sheet.getRange(2,3,n-1,1).getNotes():[];
+    const values=n>1?sheet.getRange(2,1,n-1,6).getValues():[];
+    const formulas=n>1?sheet.getRange(2,1,n-1,6).getFormulas():[];
+    const seen=new Set();
+    let last=1;
+    for(let i=0;i<values.length;i++) {
+      const note=notes[i][0];
+      if(note.startsWith(PREFIX)) seen.add(note.slice(PREFIX.length));
+      if(note || values[i].some(v=>v!=="" && v!==null) || formulas[i].some(Boolean)) last=i+2;
+    }
+    const rows=[];
+    for(const r of body.rows) {
+      if(seen.has(r.id)) continue;
+      seen.add(r.id); rows.push(r);
+    }
+    if(rows.length) {
+      const needed=last+rows.length;
+      const requests=[];
+      if(needed>sheet.getMaxRows()) {
+        requests.push({appendDimension:{sheetId:sheet.getSheetId(),dimension:"ROWS",length:needed-sheet.getMaxRows()}});
+        // Extend just the category validation and formatting from the previous prepared row.
+        requests.push({copyPaste:{source:{sheetId:sheet.getSheetId(),startRowIndex:sheet.getMaxRows()-1,endRowIndex:sheet.getMaxRows(),startColumnIndex:0,endColumnIndex:6},destination:{sheetId:sheet.getSheetId(),startRowIndex:sheet.getMaxRows(),endRowIndex:needed,startColumnIndex:0,endColumnIndex:6},pasteType:"PASTE_FORMAT"}});
+        requests.push({copyPaste:{source:{sheetId:sheet.getSheetId(),startRowIndex:sheet.getMaxRows()-1,endRowIndex:sheet.getMaxRows(),startColumnIndex:3,endColumnIndex:5},destination:{sheetId:sheet.getSheetId(),startRowIndex:sheet.getMaxRows(),endRowIndex:needed,startColumnIndex:3,endColumnIndex:5},pasteType:"PASTE_DATA_VALIDATION"}});
+      }
+      // A-C + opaque id in amount cell note are committed atomically. D-F are untouched.
+      requests.push({updateCells:{start:{sheetId:sheet.getSheetId(),rowIndex:last,columnIndex:0},
+        rows:rows.map(r=>({values:[{userEnteredValue:{numberValue:r.day}},
+           {userEnteredValue:{stringValue:r.month}},{userEnteredValue:{numberValue:r.amount},note:PREFIX+r.id}]})),
+        fields:"userEnteredValue,note"}});
+      Sheets.Spreadsheets.batchUpdate({requests},id);
+    }
+    return reply_({ok:true,ids:body.rows.map(r=>r.id)});
+  } catch(err) {
+    // Deliberately do not log request content, tokens or financial values.
+    return reply_({ok:false});
+  } finally { if(lock && lock.hasLock()) lock.releaseLock(); }
+}
