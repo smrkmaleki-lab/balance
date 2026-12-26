@@ -25,6 +25,10 @@ jobs:
         run: |
           javac -d "$RUNNER_TEMP/account-policy" app/src/main/java/com/ashkanrafiee/balance/SheetsAccountPolicy.java google-sheets/AccountPolicyTest.java
           java -cp "$RUNNER_TEMP/account-policy" com.ashkanrafiee.balance.AccountPolicyTest
+      - name: Test cross-device transaction identity
+        run: |
+          javac -d "$RUNNER_TEMP/identity" app/src/main/java/com/ashkanrafiee/balance/Transaction.java app/src/main/java/com/ashkanrafiee/balance/SheetsIdentity.java google-sheets/IdentityTest.java
+          java -cp "$RUNNER_TEMP/identity" com.ashkanrafiee.balance.IdentityTest
       - run: bash ./gradlew assembleDebug assembleDebugAndroidTest
       - name: Sign with permanent fork key
         env:
@@ -82,7 +86,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="sheets-${GITHUB_SHA:0:12}"
-          gh release create "$tag" Balance-Sheets.apk SHA256SUMS update.json --target "$GITHUB_SHA" --title "Balance Sheets – permanent signing" --notes "Improved updater: direct release download, GitHub repository fallback and specific diagnostics. Per-account opt-in and offline sync retained. Update in place from permanently signed versions. See google-sheets/README.md."
+          gh release create "$tag" Balance-Sheets.apk SHA256SUMS update.json --target "$GITHUB_SHA" --title "Balance Sheets – permanent signing" --notes "Cross-device expense deduplication using bank-event evidence and per-device claims; preserves existing settings, offline queue and equal-amount distinct expenses. Update Apps Script in place before phones. Update in place from permanently signed versions. See google-sheets/README.md."
       - name: Publish alternate GitHub update channel
         run: |
           set -euo pipefail

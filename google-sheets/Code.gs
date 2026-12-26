@@ -3,6 +3,28 @@
 const MONTHS = ["فروردین","اردیبهشت","خرداد","تیر","مرداد","شهریور","مهر","آبان","آذر","دی","بهمن","اسفند"];
 const TAB = "جزئیات هزینه ها";
 const PREFIX = "balance-sync:v1:";
+const SHARED = "balance-sync:v2:";
+const CLAIM = "balance-sync:device:";
+const ID_RE = /^[A-Za-z0-9_-]{43}$/;
+function validId_(id) { return typeof id==="string" && ID_RE.test(id); }
+function parseNote_(note,row) {
+  const lines=note.split("\n");
+  if(!lines[0].startsWith(PREFIX) || !validId_(lines[0].slice(PREFIX.length))) return null;
+  const entry={row,note,ids:new Set([lines[0].slice(PREFIX.length)]),devices:new Set(),fingerprint:null,dirty:false};
+  for(const line of lines.slice(1)) {
+    if(line.startsWith(SHARED) && validId_(line.slice(SHARED.length))) entry.fingerprint=line.slice(SHARED.length);
+    else if(line.startsWith(CLAIM)) {
+      const pair=line.slice(CLAIM.length).split(":");
+      if(pair.length===2 && pair.every(validId_)) { entry.devices.add(pair[0]); entry.ids.add(pair[1]); }
+    }
+  }
+  return entry;
+}
+function claim_(entry,r) {
+  if(!entry.fingerprint) { entry.fingerprint=r.fingerprint; entry.note+="\n"+SHARED+r.fingerprint; }
+  entry.note+="\n"+CLAIM+r.device+":"+r.id;
+  entry.devices.add(r.device); entry.ids.add(r.id); entry.dirty=true;
+}
 const HEADERS = ["تاریخ","ماه","مقدار","دسته بندی","زیر دسته بندی","توضیحات"];
 const EXTRA_HEADERS=["تاریخ کامل شمسی","ساعت تراکنش","مقصد تراکنش"];
 
@@ -15,7 +37,9 @@ function equal_(a,b) {
   return d===0;
 }
 function valid_(r, test) {
-  return r && typeof r.id === "string" && /^[A-Za-z0-9_-]{43}$/.test(r.id) &&
+  return r && validId_(r.id) &&
+    ((r.fingerprint===undefined && r.device===undefined) ||
+     (!test && validId_(r.fingerprint) && validId_(r.device))) &&
     Number.isInteger(r.day) && r.day>=1 && r.day<=31 && MONTHS.includes(r.month) &&
     typeof r.amount==="number" && Number.isFinite(r.amount) && (test ? r.amount===0 : r.amount>0) &&
     r.amount<=Number.MAX_SAFE_INTEGER &&
@@ -50,18 +74,53 @@ function doPost(e) {
     const notes=n>1?sheet.getRange(2,1,n-1,width).getNotes():[];
     const values=n>1?sheet.getRange(2,1,n-1,width).getValues():[];
     const formulas=n>1?sheet.getRange(2,1,n-1,width).getFormulas():[];
-    const seen=new Set();
+    const seen=new Map();
+    const shared=new Map();
+    const existing=[];
+    function index_(entry) {
+      if(!entry.fingerprint)return;
+      if(!shared.has(entry.fingerprint))shared.set(entry.fingerprint,[]);
+      if(!shared.get(entry.fingerprint).includes(entry))shared.get(entry.fingerprint).push(entry);
+    }
     const occupied=new Set();
     for(let i=0;i<values.length;i++) {
       const note=notes[i][2];
-      if(note.startsWith(PREFIX)) seen.add(note.slice(PREFIX.length));
+      const entry=parseNote_(note,i+2);
+      if(entry) {
+        existing.push(entry);
+        for(const local of entry.ids)seen.set(local,entry);
+        index_(entry);
+      }
       if(notes[i].some(Boolean) || values[i].some(v=>v!=="" && v!==null) || formulas[i].some(Boolean)) occupied.add(i+2);
     }
     const rows=[];
     for(const r of body.rows) {
-      if(seen.has(r.id)) continue;
-      seen.add(r.id); rows.push(r);
+      const prior=seen.get(r.id);
+      if(prior) {
+        // A pre-upgrade request might have committed without the acknowledgment.
+        if(r.fingerprint && !prior.fingerprint && !prior.devices.size) {
+          claim_(prior,r); index_(prior);
+        }
+        continue;
+      }
+      // A shared fingerprint is only a cross-device match. Same-device distinct IDs always
+      // retain separate rows. If several rows are plausible, prefer retaining the expense.
+      const candidates=r.fingerprint?(shared.get(r.fingerprint)||[]).filter(e=>!e.devices.has(r.device)):[];
+      if(candidates.length===1) {
+        const match=candidates[0];
+        claim_(match,r); seen.set(r.id,match);
+        continue;
+      }
+      const entry=parseNote_(PREFIX+r.id,0);
+      if(r.fingerprint)claim_(entry,r);
+      seen.set(r.id,entry); index_(entry);
+      rows.push({...r,entry});
     }
+    const requests=[];
+    // Only the private sync note changes on an existing row. Never overwrite user values.
+    for(const entry of existing) if(entry.dirty) requests.push({updateCells:{
+      start:{sheetId:sheet.getSheetId(),rowIndex:entry.row-1,columnIndex:2},
+      rows:[{values:[{note:entry.note}]}],fields:"note"}});
     if(rows.length) {
       // Fill the first genuinely empty data rows, ignoring distant template/formula rows.
       // Never overwrite a formula, cell note or a manually entered value.
@@ -72,7 +131,6 @@ function doPost(e) {
         targets.push(candidate++);
       }
       const needed=targets[targets.length-1];
-      const requests=[];
       if(needed>sheet.getMaxRows()) {
         requests.push({appendDimension:{sheetId:sheet.getSheetId(),dimension:"ROWS",length:needed-sheet.getMaxRows()}});
         // Extend just the category validation and formatting from the previous prepared row.
@@ -85,7 +143,7 @@ function doPost(e) {
         while(end<rows.length && targets[end]===targets[end-1]+1) end++;
         requests.push({updateCells:{start:{sheetId:sheet.getSheetId(),rowIndex:targets[start]-1,columnIndex:0},
           rows:rows.slice(start,end).map(r=>({values:[{userEnteredValue:{numberValue:r.day}},
-            {userEnteredValue:{stringValue:r.month}},{userEnteredValue:{numberValue:r.amount},note:PREFIX+r.id}]})),
+            {userEnteredValue:{stringValue:r.month}},{userEnteredValue:{numberValue:r.amount},note:r.entry.note}]})),
           fields:"userEnteredValue,note"}});
         if(hasExtra) requests.push({updateCells:{start:{sheetId:sheet.getSheetId(),rowIndex:targets[start]-1,columnIndex:6},
           rows:rows.slice(start,end).map(r=>({values:[r.fullDate,r.time,r.destination].map(v=>v===undefined?{}:{userEnteredValue:{stringValue:v}})})),
@@ -95,8 +153,8 @@ function doPost(e) {
       if(test) requests.push({updateCells:{start:{sheetId:sheet.getSheetId(),rowIndex:targets[0]-1,columnIndex:5},
         rows:[{values:[{userEnteredValue:{stringValue:"این مقدار برای تست اتصال Balance Sheets است"}}]}],
         fields:"userEnteredValue"}});
-      Sheets.Spreadsheets.batchUpdate({requests},id);
     }
+    if(requests.length) Sheets.Spreadsheets.batchUpdate({requests},id);
     return reply_({ok:true,ids:body.rows.map(r=>r.id)});
   } catch(err) {
     // Deliberately do not log request content, tokens or financial values.

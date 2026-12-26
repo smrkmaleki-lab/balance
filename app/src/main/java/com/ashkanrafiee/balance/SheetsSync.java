@@ -287,6 +287,13 @@ final class SheetsSync {
                 String time=d==null||d.time==null?SheetsDetails.timeAt(t.date,false)+" (زمان ثبت‌شده)":d.time;
                 if(!time.isEmpty())r.put("time",time);
                 if(d!=null&&d.destination!=null)r.put("destination",d.destination);
+                // The original local ID and sent flags stay unchanged across upgrades.
+                // Only attach cross-device evidence when the source establishes an event clock.
+                String shared=SheetsIdentity.shared(token,t,d==null?null:d.time);
+                if(shared!=null) {
+                    r.put("fingerprint",shared);
+                    r.put("device",SheetsIdentity.device(key));
+                }
                 rows.add(new PendingRow(t,r));
                 if (rows.size()==BATCH) {
                     if (!sendBatch(c,p,url,token,rows)) return false;
